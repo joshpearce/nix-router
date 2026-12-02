@@ -25,6 +25,7 @@
     ./ulogd.nix
     ./update-public-ip.nix
     ./users.nix
+    ./roger-ssh.nix
     ./vector.nix
     #./ups.nix
     ./bgp.nix
