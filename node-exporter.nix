@@ -14,6 +14,7 @@ let
       gawk
       gnugrep
       iproute2
+      jq
       systemd
     ];
     text = builtins.readFile ./scripts/collect-router-health.sh;

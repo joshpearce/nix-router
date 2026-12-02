@@ -1,6 +1,43 @@
 # shellcheck shell=bash
 set -u
 
+dhcp_lease_count() {
+  interface="$1"
+  link_path="$(
+    busctl --json=short call \
+      org.freedesktop.network1 \
+      /org/freedesktop/network1 \
+      org.freedesktop.network1.Manager \
+      GetLinkByName s "$interface" |
+      jq -er '
+        select(.type == "io")
+        | .data[1]
+        | select(type == "string" and startswith("/org/freedesktop/network1/link/"))
+      '
+  )" || return 1
+
+  busctl --json=short get-property \
+    org.freedesktop.network1 \
+    "$link_path" \
+    org.freedesktop.network1.DHCPServer \
+    Leases |
+    jq -er '
+      select(.type == "a(uayayayayt)")
+      | .data
+      | select(type == "array")
+      | length
+    '
+}
+
+if [ "${1-}" = "--dhcp-lease-count" ]; then
+  if [ "$#" -ne 2 ]; then
+    echo "usage: $0 --dhcp-lease-count INTERFACE" >&2
+    exit 64
+  fi
+  dhcp_lease_count "$2"
+  exit
+fi
+
 textfile_directory="${TEXTFILE_DIRECTORY:-/var/lib/node-exporter/textfile}"
 install -d -m 0755 "$textfile_directory"
 output="${textfile_directory}/router-health.prom"
@@ -101,22 +138,8 @@ dns_metric local nas.home "$local_expected"
 dns_metric public example.com ""
 
 for interface in enp2s0 lan iot k8s guest hazmat; do
-  status="$(networkctl status "$interface" --no-pager 2>/dev/null)" || {
-    status=""
-    collector_success=0
-  }
-  leases="$(printf '%s\n' "$status" | awk '
-    /Offered DHCP leases:/ {
-      found=1
-      if ($NF == "none") { print 0; done=1; exit }
-      count=1
-      next
-    }
-    found && /^[[:space:]]+[0-9]/ { count++; next }
-    found { print count; done=1; exit }
-    END { if (!done && found) print count; else if (!found) print -1 }
-  ')"
-  if [ "$leases" -lt 0 ]; then
+  if ! leases="$(dhcp_lease_count "$interface")"; then
+    leases=-1
     collector_success=0
   fi
   metric "homelab_router_dhcp_active_leases{host=\"nix-router\",interface=\"${interface}\"}" "$leases"
